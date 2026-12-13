@@ -1,10 +1,12 @@
 {
+  "id": "/sievpheav-luy/",
   "name": "សៀវភៅលុយ — កំណត់ត្រាចំណូលចំណាយ",
   "short_name": "សៀវភៅលុយ",
   "description": "កម្មវិធីកត់ចំណូលចំណាយប្រចាំថ្ងៃ សរុបប្រចាំខែ និងភ្ជាប់គណនីដៃគូ",
-  "start_url": "./",
+  "start_url": "/sievpheav-luy/",
+  "scope": "/sievpheav-luy/",
   "display": "standalone",
-  "background_color": "#F6F7F9",
+  "background_color": "#F5F7F9",
   "theme_color": "#0F766E",
   "orientation": "portrait-primary",
   "icons": [

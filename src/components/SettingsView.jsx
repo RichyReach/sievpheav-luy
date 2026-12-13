@@ -8,7 +8,8 @@ import {
   Download,
   Check,
   Lock,
-  Users
+  Users,
+  RefreshCw
 } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import { formatUSD } from '../utils/format';
@@ -453,12 +454,26 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Data Tools */}
+      {/* Data & App Update Tools */}
       <section className="card">
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onExportAll}>
             <Download size={15} />
             ទាញយកទិន្នន័យទាំងអស់ (CSV)
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={async () => {
+              if ('caches' in window) {
+                const keys = await caches.keys();
+                await Promise.all(keys.map((k) => caches.delete(k)));
+              }
+              window.location.replace(window.location.pathname + '?v=' + Date.now());
+            }}
+          >
+            <RefreshCw size={15} />
+            អាប់ដេត / ផ្ទុកកម្មវិធីឡើងវិញ
           </button>
         </div>
       </section>
