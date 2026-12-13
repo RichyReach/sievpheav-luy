@@ -312,14 +312,47 @@ export default function App() {
     return typeof val === 'number' ? val : INITIAL_SETTINGS.monthlyBudgetUSD;
   }, [acceptedLink, partnerProfile]);
 
-  const effectiveCombinedBudgetUSD = useMemo(() => {
-    if (acceptedLink && typeof acceptedLink.sharedBudgetUSD === 'number') {
-      return acceptedLink.sharedBudgetUSD;
-    }
-    return settings.combinedBudgetUSD;
-  }, [acceptedLink, settings.combinedBudgetUSD]);
+  const { effectiveCombinedBudgetUSD, sharedBudgetUpdatedBy } = useMemo(() => {
+    const candidates = [];
 
-  const sharedBudgetUpdatedBy = acceptedLink?.sharedBudgetUpdatedBy || '';
+    const myBudget = myProfile?.settings?.combinedBudgetUSD;
+    const myTs = Number(myProfile?.settings?.combinedBudgetUpdatedAt) || 0;
+    const myBy = myProfile?.settings?.combinedBudgetUpdatedBy || '';
+    if (typeof myBudget === 'number') {
+      candidates.push({ amount: myBudget, ts: myTs, by: myBy });
+    }
+
+    if (acceptedLink) {
+      const pBudget = partnerProfile?.settings?.combinedBudgetUSD;
+      const pTs = Number(partnerProfile?.settings?.combinedBudgetUpdatedAt) || 0;
+      const pBy = partnerProfile?.settings?.combinedBudgetUpdatedBy || partnerProfile?.name || '';
+      if (typeof pBudget === 'number' && pTs > 0) {
+        candidates.push({ amount: pBudget, ts: pTs, by: pBy });
+      }
+
+      if (typeof acceptedLink.sharedBudgetUSD === 'number') {
+        const linkTs = Number(acceptedLink.sharedBudgetUpdatedAt) || 1;
+        candidates.push({
+          amount: acceptedLink.sharedBudgetUSD,
+          ts: linkTs,
+          by: acceptedLink.sharedBudgetUpdatedBy || ''
+        });
+      }
+    }
+
+    if (candidates.length === 0) {
+      return {
+        effectiveCombinedBudgetUSD: settings.combinedBudgetUSD,
+        sharedBudgetUpdatedBy: ''
+      };
+    }
+
+    candidates.sort((a, b) => b.ts - a.ts);
+    return {
+      effectiveCombinedBudgetUSD: candidates[0].amount,
+      sharedBudgetUpdatedBy: candidates[0].by
+    };
+  }, [acceptedLink, myProfile, partnerProfile, settings.combinedBudgetUSD]);
 
   const categories = useMemo(
     () => (myProfile?.categories?.length ? myProfile.categories : DEFAULT_CATEGORIES),
@@ -401,19 +434,23 @@ export default function App() {
   const handleUpdateSharedBudget = async (amountUSD) => {
     if (!fbUser || !activeUser) return;
     const numVal = Math.max(0, Number(amountUSD) || 0);
-    // Keep personal settings fallback in sync too
-    const nextSettings = { ...settings, combinedBudgetUSD: numVal };
+    const nowTs = Date.now();
+    const nextSettings = {
+      ...settings,
+      combinedBudgetUSD: numVal,
+      combinedBudgetUpdatedAt: nowTs,
+      combinedBudgetUpdatedBy: activeUser.name
+    };
     setMyProfile((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
 
     try {
+      // Always save to own user doc (partner reads this in real time via subscribeUserProfile!)
+      await updateUserDoc(fbUser.uid, { settings: nextSettings });
+      // Also mirror onto partnerRequests if rules permit (non-fatal if older rules are still active)
       if (acceptedLink) {
-        await Promise.all([
-          updateSharedBudget(acceptedLink.id, numVal, activeUser.name),
-          updateUserDoc(fbUser.uid, { settings: nextSettings })
-        ]);
+        updateSharedBudget(acceptedLink.id, numVal, activeUser.name, nowTs).catch(() => {});
         showToast('បានកែថវិការួមគ្នារួចរាល់ — ដៃគូនឹងឃើញតួលេខថ្មីភ្លាម!');
       } else {
-        await updateUserDoc(fbUser.uid, { settings: nextSettings });
         showToast('បានរក្សាទុកថវិការួមគ្នារួចរាល់');
       }
     } catch (err) {

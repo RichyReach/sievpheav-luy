@@ -18,6 +18,17 @@ import { CategoryIcon } from './CategoryIcon';
 import { formatUSD } from '../utils/format';
 
 const PRESET_COLORS = ['#0F766E', '#EA580C', '#0284C7', '#7C3AED', '#DB2777', '#059669', '#CA8A04'];
+const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES_STEP5 = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
+
+function splitHHMM(hhmm, fallbackH = '20', fallbackM = '00') {
+  if (typeof hhmm !== 'string' || !hhmm.includes(':')) return [fallbackH, fallbackM];
+  const [h, m] = hhmm.split(':');
+  const hh = HOURS_24.includes(h.padStart(2, '0')) ? h.padStart(2, '0') : fallbackH;
+  const roundedM = String(Math.floor((Number(m) || 0) / 5) * 5).padStart(2, '0');
+  const mm = MINUTES_STEP5.includes(roundedM) ? roundedM : fallbackM;
+  return [hh, mm];
+}
 
 export function SettingsView({
   activeUser,
@@ -493,22 +504,70 @@ export function SettingsView({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="field">
             <label>ម៉ោងចាប់ផ្តើមរំលឹក</label>
-            <input
-              type="time"
-              className="input num"
-              value={startTimeInput}
-              onChange={(e) => setStartTimeInput(e.target.value)}
-            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <select
+                className="input num"
+                value={splitHHMM(startTimeInput, '20', '00')[0]}
+                onChange={(e) => {
+                  const [, mm] = splitHHMM(startTimeInput, '20', '00');
+                  setStartTimeInput(`${e.target.value}:${mm}`);
+                }}
+              >
+                {HOURS_24.map((h) => (
+                  <option key={h} value={h}>
+                    ម៉ោង {h}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input num"
+                value={splitHHMM(startTimeInput, '20', '00')[1]}
+                onChange={(e) => {
+                  const [hh] = splitHHMM(startTimeInput, '20', '00');
+                  setStartTimeInput(`${hh}:${e.target.value}`);
+                }}
+              >
+                {MINUTES_STEP5.map((m) => (
+                  <option key={m} value={m}>
+                    {m} នាទី
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="field">
             <label>ម៉ោងឈប់រំលឹក (ពេលយប់)</label>
-            <input
-              type="time"
-              className="input num"
-              value={stopTimeInput}
-              onChange={(e) => setStopTimeInput(e.target.value)}
-            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <select
+                className="input num"
+                value={splitHHMM(stopTimeInput, '23', '00')[0]}
+                onChange={(e) => {
+                  const [, mm] = splitHHMM(stopTimeInput, '23', '00');
+                  setStopTimeInput(`${e.target.value}:${mm}`);
+                }}
+              >
+                {HOURS_24.map((h) => (
+                  <option key={h} value={h}>
+                    ម៉ោង {h}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input num"
+                value={splitHHMM(stopTimeInput, '23', '00')[1]}
+                onChange={(e) => {
+                  const [hh] = splitHHMM(stopTimeInput, '23', '00');
+                  setStopTimeInput(`${hh}:${e.target.value}`);
+                }}
+              >
+                {MINUTES_STEP5.map((m) => (
+                  <option key={m} value={m}>
+                    {m} នាទី
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="field">

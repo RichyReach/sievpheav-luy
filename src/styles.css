@@ -691,6 +691,7 @@ button {
   border-radius: 20px;
   padding: 20px;
   box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 .section-header {
@@ -1191,6 +1192,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field label {
@@ -1218,9 +1221,16 @@ input[type='time'].input,
 select.input {
   display: block;
   width: 100%;
+  min-width: 0;
   max-width: 100%;
   height: 46px;
   line-height: 1.4;
+}
+
+input[type='date'].input,
+input[type='time'].input {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .input:focus {

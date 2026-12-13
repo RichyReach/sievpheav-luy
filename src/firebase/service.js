@@ -438,10 +438,11 @@ export async function updatePartnerRequestStatus(pairDocId, nextStatus) {
   });
 }
 
-export async function updateSharedBudget(pairDocId, sharedBudgetUSD, updatedByName) {
+export async function updateSharedBudget(pairDocId, sharedBudgetUSD, updatedByName, updatedAtMs = Date.now()) {
   await updateDoc(doc(db, 'partnerRequests', pairDocId), {
     sharedBudgetUSD: Number(sharedBudgetUSD),
     sharedBudgetUpdatedBy: updatedByName || '',
+    sharedBudgetUpdatedAt: updatedAtMs,
     updatedAt: serverTimestamp()
   });
 }
