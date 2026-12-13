@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="km">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0F766E" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="សៀវភៅលុយ" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>សៀវភៅលុយ — កំណត់ត្រាចំណូលចំណាយ</title>
+    <script>
+      // Self-heal if an iOS/Android PWA ever holds a stale index.html referencing an old bundle
+      window.addEventListener(
+        'error',
+        function (e) {
+          var target = e && e.target;
+          if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+            if (!sessionStorage.getItem('sl_auto_reload')) {
+              sessionStorage.setItem('sl_auto_reload', '1');
+              window.location.replace(window.location.pathname + '?v=' + Date.now());
+            }
+          }
+        },
+        true
+      );
+      window.addEventListener('load', function () {
+        sessionStorage.removeItem('sl_auto_reload');
+        if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+          navigator.serviceWorker.register('./sw.js').catch(function () {});
+        }
+      });
+    </script>
+    <script type="module" crossorigin src="./assets/index-B3Ypo2M4.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BTEZmT6y.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
