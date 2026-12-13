@@ -490,13 +490,7 @@ export function SettingsView({
           </div>
         )}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-            gap: 10
-          }}
-        >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="field">
             <label>ម៉ោងចាប់ផ្តើមរំលឹក</label>
             <input
@@ -504,6 +498,16 @@ export function SettingsView({
               className="input num"
               value={startTimeInput}
               onChange={(e) => setStartTimeInput(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>ម៉ោងឈប់រំលឹក (ពេលយប់)</label>
+            <input
+              type="time"
+              className="input num"
+              value={stopTimeInput}
+              onChange={(e) => setStopTimeInput(e.target.value)}
             />
           </div>
 
@@ -519,16 +523,6 @@ export function SettingsView({
               <option value="30">៣០ នាទីម្តង</option>
               <option value="60">១ ម៉ោងម្តង</option>
             </select>
-          </div>
-
-          <div className="field">
-            <label>ម៉ោងឈប់រំលឹក (ពេលយប់)</label>
-            <input
-              type="time"
-              className="input num"
-              value={stopTimeInput}
-              onChange={(e) => setStopTimeInput(e.target.value)}
-            />
           </div>
         </div>
 
