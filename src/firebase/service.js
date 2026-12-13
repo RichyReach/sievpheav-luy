@@ -27,6 +27,9 @@ import { getTodayStr } from '../utils/format';
 
 const AVATAR_COLORS = ['#0F766E', '#5B5BD6', '#0284C7', '#DB2777', '#EA580C', '#059669'];
 
+// Prevents onAuthStateChanged race during Email/Password sign-up
+let pendingRegistrationName = '';
+
 export function getInitials(name = '') {
   const cleaned = name.trim();
   if (!cleaned) return 'អ្នក';
@@ -90,12 +93,17 @@ export function translateFirebaseError(err) {
 export async function registerWithEmail(name, email, password) {
   const cleanName = name.trim();
   const cleanEmail = email.trim();
-  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-  if (cleanName) {
-    await updateProfile(cred.user, { displayName: cleanName });
+  pendingRegistrationName = cleanName;
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    if (cleanName) {
+      await updateProfile(cred.user, { displayName: cleanName });
+    }
+    await ensureUserProfile(cred.user, cleanName);
+    return cred.user;
+  } finally {
+    pendingRegistrationName = '';
   }
-  await ensureUserProfile(cred.user, cleanName);
-  return cred.user;
 }
 
 export async function loginWithEmail(email, password) {
@@ -146,18 +154,24 @@ export async function ensureUserProfile(fbUser, preferredName = '') {
 
   const email = fbUser.email || '';
   const emailLower = email.toLowerCase();
+  const effectivePreferred = preferredName.trim() || pendingRegistrationName.trim();
 
   if (snap.exists()) {
     const existing = snap.data();
-    // Ensure directory entries exist for partner lookup
+    const resolvedName = effectivePreferred || existing.name;
+    const needsNameUpgrade = Boolean(effectivePreferred && existing.name !== effectivePreferred);
+
     const dirData = {
       uid: fbUser.uid,
-      name: existing.name,
-      email: existing.email,
+      name: resolvedName,
+      email: existing.email || email,
       inviteCode: existing.inviteCode,
       color: existing.color
     };
     const batch = writeBatch(db);
+    if (needsNameUpgrade) {
+      batch.update(userRef, { name: resolvedName });
+    }
     if (emailLower) {
       batch.set(doc(db, 'directory', `email_${emailLower}`), dirData, { merge: true });
     }
@@ -169,12 +183,13 @@ export async function ensureUserProfile(fbUser, preferredName = '') {
     await batch.commit();
     return {
       ...existing,
-      initials: getInitials(existing.name)
+      name: resolvedName,
+      initials: getInitials(resolvedName)
     };
   }
 
   const fallbackName =
-    preferredName.trim() || fbUser.displayName?.trim() || email.split('@')[0] || 'អ្នកប្រើប្រាស់';
+    effectivePreferred || fbUser.displayName?.trim() || email.split('@')[0] || 'អ្នកប្រើប្រាស់';
   const inviteCode = generateInviteCode(fbUser.uid);
   const color = pickColor(fbUser.uid);
 
@@ -236,6 +251,13 @@ export function subscribeUserProfile(uid, onData, onError) {
 
 export async function updateUserDoc(uid, patch, syncDirectoryProfile = null) {
   await updateDoc(doc(db, 'users', uid), patch);
+  if (patch.name && auth.currentUser && auth.currentUser.uid === uid) {
+    try {
+      await updateProfile(auth.currentUser, { displayName: patch.name });
+    } catch {
+      // ignore non-fatal auth profile sync issue
+    }
+  }
   if (syncDirectoryProfile) {
     const { name, email, inviteCode, color } = syncDirectoryProfile;
     const dirData = { uid, name, email, inviteCode, color };
@@ -247,6 +269,16 @@ export async function updateUserDoc(uid, patch, syncDirectoryProfile = null) {
       batch.set(doc(db, 'directory', `code_${inviteCode.toUpperCase()}`), dirData, { merge: true });
     }
     await batch.commit();
+  }
+}
+
+export async function lookupDirectoryByEmail(email) {
+  if (!email) return null;
+  try {
+    const snap = await getDoc(doc(db, 'directory', `email_${email.toLowerCase()}`));
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
   }
 }
 

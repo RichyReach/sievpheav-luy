@@ -27,7 +27,8 @@ import {
   updatePartnerRequestStatus,
   logoutUser,
   getInitials,
-  translateFirebaseError
+  translateFirebaseError,
+  lookupDirectoryByEmail
 } from './firebase/service';
 import { DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
 import { exportTransactionsCSV, getTodayStr } from './utils/format';
@@ -47,6 +48,7 @@ export default function App() {
   const [myTransactions, setMyTransactions] = useState([]);
   const [partnerTransactions, setPartnerTransactions] = useState([]);
   const [partnerRequests, setPartnerRequests] = useState([]);
+  const [directoryProfiles, setDirectoryProfiles] = useState({});
   const [dbError, setDbError] = useState('');
 
   const [activeTab, setActiveTab] = useState('home');
@@ -127,26 +129,80 @@ export default function App() {
     };
   }, [fbUser]);
 
+  // Keep live directory names synced for all pending/linked partner requests
+  useEffect(() => {
+    if (!fbUser || partnerRequests.length === 0) return;
+    let cancelled = false;
+
+    const emailsToFetch = new Set();
+    for (const r of partnerRequests) {
+      if (r.fromUid !== fbUser.uid && r.fromEmail) emailsToFetch.add(r.fromEmail);
+      if (r.toUid !== fbUser.uid && r.toEmail) emailsToFetch.add(r.toEmail);
+    }
+
+    Promise.all(
+      Array.from(emailsToFetch).map(async (em) => {
+        const entry = await lookupDirectoryByEmail(em);
+        return entry ? [entry.uid, entry] : null;
+      })
+    ).then((results) => {
+      if (cancelled) return;
+      const nextMap = {};
+      for (const item of results) {
+        if (item) nextMap[item[0]] = item[1];
+      }
+      if (Object.keys(nextMap).length > 0) {
+        setDirectoryProfiles((prev) => ({ ...prev, ...nextMap }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [partnerRequests, fbUser]);
+
+  // Enrich partner requests with live latest display names from directory/profile
+  const enrichedPartnerRequests = useMemo(() => {
+    return partnerRequests.map((r) => {
+      const liveFrom =
+        r.fromUid === partnerProfile?.uid
+          ? partnerProfile
+          : directoryProfiles[r.fromUid] || null;
+      const liveTo =
+        r.toUid === partnerProfile?.uid
+          ? partnerProfile
+          : directoryProfiles[r.toUid] || null;
+
+      return {
+        ...r,
+        fromName: liveFrom?.name || r.fromName,
+        fromColor: liveFrom?.color || r.fromColor,
+        toName: liveTo?.name || r.toName,
+        toColor: liveTo?.color || r.toColor
+      };
+    });
+  }, [partnerRequests, directoryProfiles, partnerProfile]);
+
   // Derive partner relationship from realtime partnerRequests
   const acceptedLink = useMemo(
-    () => partnerRequests.find((r) => r.status === 'accepted') || null,
-    [partnerRequests]
+    () => enrichedPartnerRequests.find((r) => r.status === 'accepted') || null,
+    [enrichedPartnerRequests]
   );
 
   const incomingRequests = useMemo(
     () =>
       fbUser
-        ? partnerRequests.filter((r) => r.status === 'pending' && r.toUid === fbUser.uid)
+        ? enrichedPartnerRequests.filter((r) => r.status === 'pending' && r.toUid === fbUser.uid)
         : [],
-    [partnerRequests, fbUser]
+    [enrichedPartnerRequests, fbUser]
   );
 
   const outgoingRequests = useMemo(
     () =>
       fbUser
-        ? partnerRequests.filter((r) => r.status === 'pending' && r.fromUid === fbUser.uid)
+        ? enrichedPartnerRequests.filter((r) => r.status === 'pending' && r.fromUid === fbUser.uid)
         : [],
-    [partnerRequests, fbUser]
+    [enrichedPartnerRequests, fbUser]
   );
 
   const partnerUid = useMemo(() => {
@@ -154,7 +210,7 @@ export default function App() {
     return acceptedLink.fromUid === fbUser.uid ? acceptedLink.toUid : acceptedLink.fromUid;
   }, [acceptedLink, fbUser]);
 
-  // Subscribe realtime to linked partner's profile & transactions
+  // Subscribe realtime to linked partner's profile & transactions with retry on optimistic-accept race
   useEffect(() => {
     if (!partnerUid) {
       setPartnerProfile(null);
@@ -162,27 +218,51 @@ export default function App() {
       return;
     }
 
-    const unsubP = subscribeUserProfile(partnerUid, setPartnerProfile, (err) => {
-      console.warn('Partner profile subscription:', err?.code);
-    });
-    const unsubPTx = subscribeUserTransactions(partnerUid, setPartnerTransactions, (err) => {
-      console.warn('Partner tx subscription:', err?.code);
-    });
+    let cancelled = false;
+    let unsubP = null;
+    let unsubPTx = null;
+    let retryTimerP = null;
+    let retryTimerTx = null;
+
+    const startProfileSub = (attempt = 0) => {
+      if (cancelled) return;
+      unsubP = subscribeUserProfile(partnerUid, setPartnerProfile, (err) => {
+        if (err?.code === 'permission-denied' && attempt < 4 && !cancelled) {
+          retryTimerP = setTimeout(() => startProfileSub(attempt + 1), 900 * (attempt + 1));
+        }
+      });
+    };
+
+    const startTxSub = (attempt = 0) => {
+      if (cancelled) return;
+      unsubPTx = subscribeUserTransactions(partnerUid, setPartnerTransactions, (err) => {
+        if (err?.code === 'permission-denied' && attempt < 4 && !cancelled) {
+          retryTimerTx = setTimeout(() => startTxSub(attempt + 1), 900 * (attempt + 1));
+        }
+      });
+    };
+
+    startProfileSub(0);
+    startTxSub(0);
 
     return () => {
-      unsubP();
-      unsubPTx();
+      cancelled = true;
+      if (retryTimerP) clearTimeout(retryTimerP);
+      if (retryTimerTx) clearTimeout(retryTimerTx);
+      if (unsubP) unsubP();
+      if (unsubPTx) unsubPTx();
     };
   }, [partnerUid]);
 
-  // Fallback partner object from acceptedLink metadata while profile loads
+  // Fallback partner object from live directory / acceptedLink metadata while profile loads
   const resolvedPartner = useMemo(() => {
     if (!acceptedLink || !fbUser) return null;
     if (partnerProfile) return partnerProfile;
+    const liveDir = directoryProfiles[partnerUid];
     const isSender = acceptedLink.fromUid === fbUser.uid;
-    const name = isSender ? acceptedLink.toName : acceptedLink.fromName;
-    const email = isSender ? acceptedLink.toEmail : acceptedLink.fromEmail;
-    const color = isSender ? acceptedLink.toColor : acceptedLink.fromColor;
+    const name = liveDir?.name || (isSender ? acceptedLink.toName : acceptedLink.fromName);
+    const email = liveDir?.email || (isSender ? acceptedLink.toEmail : acceptedLink.fromEmail);
+    const color = liveDir?.color || (isSender ? acceptedLink.toColor : acceptedLink.fromColor);
     return {
       id: partnerUid,
       uid: partnerUid,
@@ -191,7 +271,7 @@ export default function App() {
       color: color || '#5B5BD6',
       initials: getInitials(name || 'ដៃគូ')
     };
-  }, [acceptedLink, fbUser, partnerProfile, partnerUid]);
+  }, [acceptedLink, fbUser, partnerProfile, partnerUid, directoryProfiles]);
 
   const activeUser = useMemo(() => {
     if (myProfile) return myProfile;
@@ -292,6 +372,9 @@ export default function App() {
 
   const handleUpdateDisplayName = async (newName) => {
     if (!fbUser || !activeUser) return;
+    setMyProfile((prev) =>
+      prev ? { ...prev, name: newName, initials: getInitials(newName) } : prev
+    );
     try {
       await updateUserDoc(
         fbUser.uid,
