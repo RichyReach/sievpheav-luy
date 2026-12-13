@@ -31,6 +31,8 @@ export function HomeView({
   transactions,
   categories,
   settings,
+  partnerBudgetUSD,
+  combinedBudgetUSD,
   onToggleDisplayCurrency,
   partnerState,
   activeUser,
@@ -115,9 +117,20 @@ export function HomeView({
   }, [visibleTxs]);
 
   const activeBudgetUSD =
-    scope === 'combined' ? settings.combinedBudgetUSD : settings.monthlyBudgetUSD;
+    scope === 'combined'
+      ? combinedBudgetUSD
+      : scope === 'partner'
+        ? partnerBudgetUSD ?? 0
+        : settings.monthlyBudgetUSD;
   const budgetPct = activeBudgetUSD > 0 ? Math.min(100, (totals.expenseUSD / activeBudgetUSD) * 100) : 0;
   const rawBudgetPct = activeBudgetUSD > 0 ? Math.round((totals.expenseUSD / activeBudgetUSD) * 100) : 0;
+
+  const budgetLabel =
+    scope === 'combined'
+      ? `ថវិកាចំណាយរួមគ្នាប្រចាំខែ (${rawBudgetPct}%)`
+      : scope === 'partner'
+        ? `ថវិកាផ្ទាល់ខ្លួនរបស់ ${partnerName} (${rawBudgetPct}%)`
+        : `ថវិកាចំណាយផ្ទាល់ខ្លួន (${rawBudgetPct}%)`;
 
   const secondaryBalance =
     settings.displayCurrency === 'USD'
@@ -319,9 +332,7 @@ export function HomeView({
             {activeBudgetUSD > 0 && (
               <div className="budget-strip">
                 <div className="budget-strip-head">
-                  <span>
-                    ថវិកាចំណាយប្រចាំខែ ({rawBudgetPct}%)
-                  </span>
+                  <span>{budgetLabel}</span>
                   <span className="num">
                     {formatByDisplayCurrency(
                       totals.expenseUSD,

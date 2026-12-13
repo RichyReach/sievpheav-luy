@@ -25,6 +25,7 @@ import {
   sendPartnerRequest,
   acceptPartnerRequest,
   updatePartnerRequestStatus,
+  updateSharedBudget,
   logoutUser,
   getInitials,
   translateFirebaseError,
@@ -293,6 +294,21 @@ export default function App() {
     [myProfile]
   );
 
+  const partnerBudgetUSD = useMemo(() => {
+    if (!acceptedLink || !partnerProfile) return null;
+    const val = partnerProfile.settings?.monthlyBudgetUSD;
+    return typeof val === 'number' ? val : INITIAL_SETTINGS.monthlyBudgetUSD;
+  }, [acceptedLink, partnerProfile]);
+
+  const effectiveCombinedBudgetUSD = useMemo(() => {
+    if (acceptedLink && typeof acceptedLink.sharedBudgetUSD === 'number') {
+      return acceptedLink.sharedBudgetUSD;
+    }
+    return settings.combinedBudgetUSD;
+  }, [acceptedLink, settings.combinedBudgetUSD]);
+
+  const sharedBudgetUpdatedBy = acceptedLink?.sharedBudgetUpdatedBy || '';
+
   const categories = useMemo(
     () => (myProfile?.categories?.length ? myProfile.categories : DEFAULT_CATEGORIES),
     [myProfile]
@@ -365,6 +381,29 @@ export default function App() {
     setMyProfile((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
     try {
       await updateUserDoc(fbUser.uid, { settings: nextSettings });
+    } catch (err) {
+      showToast(translateFirebaseError(err));
+    }
+  };
+
+  const handleUpdateSharedBudget = async (amountUSD) => {
+    if (!fbUser || !activeUser) return;
+    const numVal = Math.max(0, Number(amountUSD) || 0);
+    // Keep personal settings fallback in sync too
+    const nextSettings = { ...settings, combinedBudgetUSD: numVal };
+    setMyProfile((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
+
+    try {
+      if (acceptedLink) {
+        await Promise.all([
+          updateSharedBudget(acceptedLink.id, numVal, activeUser.name),
+          updateUserDoc(fbUser.uid, { settings: nextSettings })
+        ]);
+        showToast('បានកែថវិការួមគ្នារួចរាល់ — ដៃគូនឹងឃើញតួលេខថ្មីភ្លាម!');
+      } else {
+        await updateUserDoc(fbUser.uid, { settings: nextSettings });
+        showToast('បានរក្សាទុកថវិការួមគ្នារួចរាល់');
+      }
     } catch (err) {
       showToast(translateFirebaseError(err));
     }
@@ -653,6 +692,8 @@ export default function App() {
               transactions={allTransactions}
               categories={categories}
               settings={settings}
+              partnerBudgetUSD={partnerBudgetUSD}
+              combinedBudgetUSD={effectiveCombinedBudgetUSD}
               onToggleDisplayCurrency={() =>
                 handleUpdateSettings({
                   displayCurrency: settings.displayCurrency === 'USD' ? 'KHR' : 'USD'
@@ -711,8 +752,14 @@ export default function App() {
           {activeTab === 'settings' && (
             <SettingsView
               activeUser={activeUser}
+              partnerUser={resolvedPartner}
+              isLinked={Boolean(acceptedLink)}
+              partnerBudgetUSD={partnerBudgetUSD}
+              combinedBudgetUSD={effectiveCombinedBudgetUSD}
+              sharedBudgetUpdatedBy={sharedBudgetUpdatedBy}
               settings={settings}
               onUpdateSettings={handleUpdateSettings}
+              onUpdateSharedBudget={handleUpdateSharedBudget}
               onUpdateDisplayName={handleUpdateDisplayName}
               categories={categories}
               onAddCategory={handleAddCategory}

@@ -423,3 +423,11 @@ export async function updatePartnerRequestStatus(pairDocId, nextStatus) {
     updatedAt: serverTimestamp()
   });
 }
+
+export async function updateSharedBudget(pairDocId, sharedBudgetUSD, updatedByName) {
+  await updateDoc(doc(db, 'partnerRequests', pairDocId), {
+    sharedBudgetUSD: Number(sharedBudgetUSD),
+    sharedBudgetUpdatedBy: updatedByName || '',
+    updatedAt: serverTimestamp()
+  });
+}

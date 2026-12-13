@@ -89,6 +89,13 @@ service cloud.firestore {
             resource.data.status == 'accepted'
             && request.resource.data.status == 'unlinked'
           )
+          // Either partner updates shared household settings (e.g. sharedBudgetUSD) while linked
+          || (
+            resource.data.status == 'accepted'
+            && request.resource.data.status == 'accepted'
+            && request.resource.data.fromUid == resource.data.fromUid
+            && request.resource.data.toUid == resource.data.toUid
+          )
         );
 
       allow delete: if false;

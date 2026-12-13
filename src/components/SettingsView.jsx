@@ -6,16 +6,25 @@ import {
   X,
   LogOut,
   Download,
-  Check
+  Check,
+  Lock,
+  Users
 } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
+import { formatUSD } from '../utils/format';
 
 const PRESET_COLORS = ['#0F766E', '#EA580C', '#0284C7', '#7C3AED', '#DB2777', '#059669', '#CA8A04'];
 
 export function SettingsView({
   activeUser,
+  partnerUser,
+  isLinked,
+  partnerBudgetUSD,
+  combinedBudgetUSD,
+  sharedBudgetUpdatedBy,
   settings,
   onUpdateSettings,
+  onUpdateSharedBudget,
   onUpdateDisplayName,
   categories,
   onAddCategory,
@@ -26,12 +35,30 @@ export function SettingsView({
 }) {
   const [nameInput, setNameInput] = useState(activeUser.name || '');
   const [savingName, setSavingName] = useState(false);
+
+  const [rateInput, setRateInput] = useState(String(settings.exchangeRate));
+  const [personalBudgetInput, setPersonalBudgetInput] = useState(String(settings.monthlyBudgetUSD));
+  const [sharedBudgetInput, setSharedBudgetInput] = useState(String(combinedBudgetUSD));
+  const [savingShared, setSavingShared] = useState(false);
+
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState('expense');
 
   useEffect(() => {
     setNameInput(activeUser.name || '');
   }, [activeUser.name]);
+
+  useEffect(() => {
+    setRateInput(String(settings.exchangeRate));
+  }, [settings.exchangeRate]);
+
+  useEffect(() => {
+    setPersonalBudgetInput(String(settings.monthlyBudgetUSD));
+  }, [settings.monthlyBudgetUSD]);
+
+  useEffect(() => {
+    setSharedBudgetInput(String(combinedBudgetUSD));
+  }, [combinedBudgetUSD]);
 
   const handleSaveName = async (e) => {
     e.preventDefault();
@@ -42,6 +69,33 @@ export function SettingsView({
       await onUpdateDisplayName(cleaned);
     } finally {
       setSavingName(false);
+    }
+  };
+
+  const handleSaveRate = async () => {
+    const v = Number(rateInput);
+    if (v >= 1000 && v !== settings.exchangeRate) {
+      await onUpdateSettings({ exchangeRate: v });
+      onNotify(`បានកំណត់អត្រាប្តូរប្រាក់ $1 = ${v.toLocaleString('en-US')} ៛`);
+    }
+  };
+
+  const handleSavePersonalBudget = async () => {
+    const v = Number(personalBudgetInput);
+    if (!Number.isNaN(v) && v >= 0 && v !== settings.monthlyBudgetUSD) {
+      await onUpdateSettings({ monthlyBudgetUSD: v });
+      onNotify(`បានរក្សាទុកថវិកាផ្ទាល់ខ្លួន ${formatUSD(v)}`);
+    }
+  };
+
+  const handleSaveSharedBudget = async () => {
+    const v = Number(sharedBudgetInput);
+    if (Number.isNaN(v) || v < 0 || v === combinedBudgetUSD) return;
+    setSavingShared(true);
+    try {
+      await onUpdateSharedBudget(v);
+    } finally {
+      setSavingShared(false);
     }
   };
 
@@ -60,6 +114,18 @@ export function SettingsView({
     setNewCatName('');
     onNotify(`បានបន្ថែមប្រភេទ «${cleaned}» រួចរាល់`);
   };
+
+  const rateDirty = Number(rateInput) >= 1000 && Number(rateInput) !== settings.exchangeRate;
+  const personalDirty =
+    personalBudgetInput !== '' &&
+    !Number.isNaN(Number(personalBudgetInput)) &&
+    Number(personalBudgetInput) >= 0 &&
+    Number(personalBudgetInput) !== settings.monthlyBudgetUSD;
+  const sharedDirty =
+    sharedBudgetInput !== '' &&
+    !Number.isNaN(Number(sharedBudgetInput)) &&
+    Number(sharedBudgetInput) >= 0 &&
+    Number(sharedBudgetInput) !== combinedBudgetUSD;
 
   return (
     <>
@@ -133,7 +199,7 @@ export function SettingsView({
         </form>
       </section>
 
-      {/* Currency, Exchange Rate, Budget, Theme */}
+      {/* Currency, Exchange Rate, Personal & Shared Budgets, Theme */}
       <section className="card">
         <div className="settings-list">
           <div className="setting-row">
@@ -164,56 +230,138 @@ export function SettingsView({
               <h4>អត្រាប្តូរប្រាក់ ($1 ស្មើប៉ុន្មានរៀល)</h4>
               <p>ប្រើសម្រាប់គណនាបំប្លែងស្វ័យប្រវត្តិរវាងដុល្លារ និងរៀល</p>
             </div>
-            <input
-              type="number"
-              className="input num"
-              style={{ width: 130, textAlign: 'right', fontWeight: 600 }}
-              value={settings.exchangeRate}
-              min={1000}
-              step={50}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (v > 0) onUpdateSettings({ exchangeRate: v });
-              }}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                type="number"
+                inputMode="numeric"
+                className="input num"
+                style={{ width: 120, textAlign: 'right', fontWeight: 600 }}
+                value={rateInput}
+                min={1000}
+                step={50}
+                onChange={(e) => setRateInput(e.target.value)}
+                onBlur={handleSaveRate}
+              />
+              {rateDirty && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveRate}>
+                  រក្សាទុក
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="setting-row">
-            <div className="setting-info">
-              <h4>ថវិកាចំណាយផ្ទាល់ខ្លួនប្រចាំខែ (USD)</h4>
-              <p>ជួយព្រមានពេលការចំណាយផ្ទាល់ខ្លួនជិតដល់ដែនកំណត់</p>
+          {/* Personal Budget (Private to each person, partner read-only) */}
+          <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div className="setting-info">
+                <h4>ថវិកាចំណាយផ្ទាល់ខ្លួនរបស់អ្នក (USD)</h4>
+                <p>កំណត់ផ្ទាល់ខ្លួន — ដៃគូអាចមើលឃើញ តែមិនអាចកែរបស់អ្នកបានទេ</p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  className="input num"
+                  style={{ width: 120, textAlign: 'right', fontWeight: 600 }}
+                  value={personalBudgetInput}
+                  min={0}
+                  step={50}
+                  onChange={(e) => setPersonalBudgetInput(e.target.value)}
+                  onBlur={handleSavePersonalBudget}
+                />
+                {personalDirty && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleSavePersonalBudget}
+                  >
+                    រក្សាទុក
+                  </button>
+                )}
+              </div>
             </div>
-            <input
-              type="number"
-              className="input num"
-              style={{ width: 130, textAlign: 'right', fontWeight: 600 }}
-              value={settings.monthlyBudgetUSD}
-              min={0}
-              step={50}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (v >= 0) onUpdateSettings({ monthlyBudgetUSD: v });
-              }}
-            />
+
+            {isLinked && partnerUser && partnerBudgetUSD !== null && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '9px 12px',
+                  borderRadius: 12,
+                  background: 'var(--surface-subtle)',
+                  fontSize: 13
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: 'var(--text-secondary)' }}>
+                  <Lock size={14} style={{ color: 'var(--partner)' }} />
+                  ថវិកាផ្ទាល់ខ្លួនរបស់ <strong>{partnerUser.name}</strong> (មើលបានតែប៉ុណ្ណោះ)
+                </span>
+                <strong className="num" style={{ color: 'var(--partner)' }}>
+                  {formatUSD(partnerBudgetUSD)}
+                </strong>
+              </div>
+            )}
           </div>
 
-          <div className="setting-row">
-            <div className="setting-info">
-              <h4>ថវិកាចំណាយរួមគ្នាប្រចាំខែ (USD)</h4>
-              <p>ប្រើសម្រាប់របៀបមើល «រួមគ្នា» ទាំងពីរនាក់</p>
+          {/* Shared Combined Budget (Synced in real-time between BOTH partners) */}
+          <div className="setting-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div className="setting-info">
+                <h4>ថវិកាចំណាយរួមគ្នាប្រចាំខែ (USD)</h4>
+                <p>
+                  {isLinked && partnerUser
+                    ? `ប្រើរួមគ្នាជាមួយ ${partnerUser.name} — អ្នកណាកែ ក៏ភាគីទាំងពីរឃើញតួលេខដូចគ្នាភ្លាម`
+                    : 'ប្រើសម្រាប់របៀបមើល «រួមគ្នា» ពេលភ្ជាប់ដៃគូ'}
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  className="input num"
+                  style={{ width: 120, textAlign: 'right', fontWeight: 600 }}
+                  value={sharedBudgetInput}
+                  min={0}
+                  step={50}
+                  onChange={(e) => setSharedBudgetInput(e.target.value)}
+                  onBlur={handleSaveSharedBudget}
+                />
+                {sharedDirty && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={savingShared}
+                    onClick={handleSaveSharedBudget}
+                  >
+                    {savingShared ? '...' : 'រក្សាទុក'}
+                  </button>
+                )}
+              </div>
             </div>
-            <input
-              type="number"
-              className="input num"
-              style={{ width: 130, textAlign: 'right', fontWeight: 600 }}
-              value={settings.combinedBudgetUSD}
-              min={0}
-              step={50}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (v >= 0) onUpdateSettings({ combinedBudgetUSD: v });
-              }}
-            />
+
+            {isLinked && partnerUser && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '8px 12px',
+                  borderRadius: 12,
+                  background: 'var(--brand-soft)',
+                  color: 'var(--brand)',
+                  fontSize: 12.5,
+                  fontWeight: 500
+                }}
+              >
+                <Users size={14} style={{ flexShrink: 0 }} />
+                <span>
+                  Sync រួមគ្នាទាំងពីរនាក់
+                  {sharedBudgetUpdatedBy ? ` • កែចុងក្រោយដោយ ${sharedBudgetUpdatedBy}` : ''}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="setting-row">
