@@ -1,0 +1,97 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function pairId(a, b) {
+      return a < b ? a + '_' + b : b + '_' + a;
+    }
+
+    function areLinked(a, b) {
+      return exists(/databases/$(database)/documents/partnerRequests/$(pairId(a, b)))
+        && get(/databases/$(database)/documents/partnerRequests/$(pairId(a, b))).data.status == 'accepted';
+    }
+
+    // User profile & settings
+    match /users/{ownerUid} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == ownerUid ||
+        areLinked(request.auth.uid, ownerUid)
+      );
+      allow create, update: if isSignedIn() && request.auth.uid == ownerUid;
+      allow delete: if false;
+
+      // Personal transactions subcollection
+      match /transactions/{txId} {
+        allow read: if isSignedIn() && (
+          request.auth.uid == ownerUid ||
+          areLinked(request.auth.uid, ownerUid)
+        );
+        allow create, update, delete: if isSignedIn() && request.auth.uid == ownerUid;
+      }
+    }
+
+    // Exact-key partner lookup (email or invite code) — no listing allowed
+    match /directory/{key} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create, update: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Mutual-confirmation partner link / merge requests
+    match /partnerRequests/{pairDocId} {
+      allow get: if isSignedIn() && (
+        resource == null ||
+        request.auth.uid in resource.data.participants
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+      allow create: if isSignedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && pairDocId == pairId(request.resource.data.fromUid, request.resource.data.toUid)
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.fromUid in request.resource.data.participants
+        && request.resource.data.toUid in request.resource.data.participants;
+
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.participants
+        && pairDocId == pairId(request.resource.data.fromUid, request.resource.data.toUid)
+        && request.resource.data.participants == resource.data.participants
+        && (
+          // Re-send a fresh request after previous decline/cancel/unlink
+          (
+            resource.data.status in ['declined', 'cancelled', 'unlinked']
+            && request.resource.data.status == 'pending'
+            && request.resource.data.fromUid == request.auth.uid
+            && request.resource.data.toUid in resource.data.participants
+            && request.resource.data.toUid != request.auth.uid
+          )
+          // Receiver accepts or declines pending request
+          || (
+            resource.data.status == 'pending'
+            && request.auth.uid == resource.data.toUid
+            && request.resource.data.status in ['accepted', 'declined']
+          )
+          // Sender cancels pending request
+          || (
+            resource.data.status == 'pending'
+            && request.auth.uid == resource.data.fromUid
+            && request.resource.data.status == 'cancelled'
+          )
+          // Either side unlinks an accepted merge
+          || (
+            resource.data.status == 'accepted'
+            && request.resource.data.status == 'unlinked'
+          )
+        );
+
+      allow delete: if false;
+    }
+  }
+}
