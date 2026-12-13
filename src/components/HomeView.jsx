@@ -9,7 +9,9 @@ import {
   Users,
   HeartHandshake,
   Lock,
-  Plus
+  Plus,
+  BellRing,
+  CheckCircle2
 } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import {
@@ -20,7 +22,8 @@ import {
   formatKHR,
   formatUSD,
   toUSD,
-  shiftMonth
+  shiftMonth,
+  getTodayStr
 } from '../utils/format';
 
 export function HomeView({
@@ -33,6 +36,10 @@ export function HomeView({
   settings,
   partnerBudgetUSD,
   combinedBudgetUSD,
+  reminder,
+  lastRecordDate,
+  noSpendDate,
+  onMarkNoSpendToday,
   onToggleDisplayCurrency,
   partnerState,
   activeUser,
@@ -147,6 +154,24 @@ export function HomeView({
   const totalSplitExp = totals.activeExpUSD + totals.partnerExpUSD;
   const activeSharePct = totalSplitExp > 0 ? (totals.activeExpUSD / totalSplitExp) * 100 : 50;
 
+  // Daily check-in reminder state (for personal view)
+  const todayStr = getTodayStr();
+  const hasRecordedToday =
+    lastRecordDate === todayStr ||
+    transactions.some((tx) => tx.userId === activeUser.id && tx.date === todayStr);
+  const isNoSpendToday = noSpendDate === todayStr;
+  const isCheckedInToday = hasRecordedToday || isNoSpendToday;
+
+  const isPastReminderTime = (() => {
+    if (!reminder?.startTime) return false;
+    const [h, m] = reminder.startTime.split(':').map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return false;
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
+  })();
+
+  const showUrgentReminder = scope === 'personal' && !isCheckedInToday && reminder?.enabled && isPastReminderTime;
+
   return (
     <>
       {/* Top Scope Switcher + Month Picker */}
@@ -226,6 +251,93 @@ export function HomeView({
         </div>
       ) : (
         <>
+          {/* Urgent Red Daily Reminder Banner when past user's chosen time and not yet recorded today */}
+          {showUrgentReminder && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                padding: '14px 16px',
+                borderRadius: 16,
+                background: 'var(--expense-soft)',
+                border: '1px solid rgba(225, 29, 72, 0.28)'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--expense)' }}>
+                <BellRing size={20} style={{ flexShrink: 0 }} />
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    ថ្ងៃនេះអ្នកមិនទាន់បានកត់ចំណូល-ចំណាយទេ!
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    ដល់ម៉ោងរំលឹក ({reminder.startTime}) ហើយ — កត់ឥឡូវ ឬចុច Check-in ដើម្បីឈប់រោទ៍រំលឹក
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAdd}>
+                  <Plus size={14} />
+                  កត់ឥឡូវ
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onMarkNoSpendToday}
+                >
+                  <CheckCircle2 size={14} />
+                  ថ្ងៃនេះអត់បានចាយ
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Subtle Check-in pill when reminder is enabled, before reminder time, or already checked in */}
+          {scope === 'personal' && reminder?.enabled && !showUrgentReminder && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '10px 14px',
+                borderRadius: 14,
+                background: isCheckedInToday ? 'var(--income-soft)' : 'var(--surface)',
+                border: '1px solid var(--border)',
+                fontSize: 13
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  color: isCheckedInToday ? 'var(--income)' : 'var(--text-secondary)',
+                  fontWeight: 600
+                }}
+              >
+                {isCheckedInToday ? <CheckCircle2 size={16} /> : <BellRing size={15} />}
+                {hasRecordedToday
+                  ? 'ថ្ងៃនេះបានកត់ចំណូល-ចំណាយរួចហើយ (ឈប់រំលឹកស្វ័យប្រវត្តិ)'
+                  : isNoSpendToday
+                    ? 'បាន Check-in ថា «ថ្ងៃនេះអត់បានចាយ» រួចហើយ'
+                    : `ម៉ោងរំលឹកថ្ងៃនេះ៖ ${reminder.startTime} (រៀងរាល់ ${reminder.intervalMinutes} នាទី)`}
+              </span>
+              {!isCheckedInToday && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={onMarkNoSpendToday}
+                >
+                  ថ្ងៃនេះអត់បានចាយ
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Hero Balance Card */}
           <section
             className={`hero-card ${

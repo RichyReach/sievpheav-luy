@@ -322,6 +322,20 @@ export async function saveUserTransaction(ownerUid, tx, categoryObj) {
     updatedAt: serverTimestamp()
   };
   await setDoc(txRef, payload, { merge: true });
+
+  // Mark today as recorded so the 10-min reminder stops automatically!
+  const todayStr = getTodayStr();
+  if (tx.date === todayStr) {
+    try {
+      await updateDoc(doc(db, 'users', ownerUid), { lastRecordDate: todayStr });
+    } catch {
+      // non-fatal
+    }
+  }
+}
+
+export async function markNoSpendDay(ownerUid, dateStr) {
+  await updateDoc(doc(db, 'users', ownerUid), { noSpendDate: dateStr });
 }
 
 export async function deleteUserTransaction(ownerUid, txId) {

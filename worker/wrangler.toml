@@ -1,0 +1,11 @@
+name = "sievpheav-luy-push"
+main = "src/index.js"
+compatibility_date = "2025-05-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+FIREBASE_PROJECT_ID = "sievpheav-luy"
+APP_URL = "https://richyreach.github.io/sievpheav-luy/"
+VAPID_SUBJECT = "mailto:admin@sievpheav-luy.app"

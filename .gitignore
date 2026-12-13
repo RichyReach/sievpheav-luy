@@ -1,6 +1,10 @@
 node_modules/
+worker/node_modules/
+worker/.wrangler/
+worker/.dev.vars
 dist/
 .DS_Store
 *.log
 .env
 .env.local
+*firebase-adminsdk*.json

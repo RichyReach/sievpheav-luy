@@ -9,7 +9,10 @@ import {
   Check,
   Lock,
   Users,
-  RefreshCw
+  RefreshCw,
+  Bell,
+  BellOff,
+  Send
 } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import { formatUSD } from '../utils/format';
@@ -24,8 +27,12 @@ export function SettingsView({
   combinedBudgetUSD,
   sharedBudgetUpdatedBy,
   settings,
+  reminder,
   onUpdateSettings,
   onUpdateSharedBudget,
+  onToggleReminderPush,
+  onUpdateReminderSchedule,
+  onTestReminderPush,
   onUpdateDisplayName,
   categories,
   onAddCategory,
@@ -41,6 +48,13 @@ export function SettingsView({
   const [personalBudgetInput, setPersonalBudgetInput] = useState(String(settings.monthlyBudgetUSD));
   const [sharedBudgetInput, setSharedBudgetInput] = useState(String(combinedBudgetUSD));
   const [savingShared, setSavingShared] = useState(false);
+
+  const [startTimeInput, setStartTimeInput] = useState(reminder.startTime || '20:00');
+  const [stopTimeInput, setStopTimeInput] = useState(reminder.stopTime || '23:00');
+  const [intervalInput, setIntervalInput] = useState(String(reminder.intervalMinutes || 10));
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [pushError, setPushError] = useState('');
 
   const [newCatName, setNewCatName] = useState('');
   const [newCatType, setNewCatType] = useState('expense');
@@ -60,6 +74,12 @@ export function SettingsView({
   useEffect(() => {
     setSharedBudgetInput(String(combinedBudgetUSD));
   }, [combinedBudgetUSD]);
+
+  useEffect(() => {
+    setStartTimeInput(reminder.startTime || '20:00');
+    setStopTimeInput(reminder.stopTime || '23:00');
+    setIntervalInput(String(reminder.intervalMinutes || 10));
+  }, [reminder.startTime, reminder.stopTime, reminder.intervalMinutes]);
 
   const handleSaveName = async (e) => {
     e.preventDefault();
@@ -99,6 +119,44 @@ export function SettingsView({
       setSavingShared(false);
     }
   };
+
+  const handleTogglePushClick = async () => {
+    setPushError('');
+    setPushBusy(true);
+    try {
+      await onToggleReminderPush(!reminder.enabled);
+    } catch (err) {
+      setPushError(err?.message || 'មិនអាចបើកការជូនដំណឹងបានទេ');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSaveScheduleClick = async () => {
+    setPushError('');
+    await onUpdateReminderSchedule({
+      startTime: startTimeInput,
+      stopTime: stopTimeInput,
+      intervalMinutes: Number(intervalInput) || 10
+    });
+  };
+
+  const handleTestPushClick = async () => {
+    setPushError('');
+    setTestBusy(true);
+    try {
+      await onTestReminderPush();
+    } catch (err) {
+      setPushError(err?.message || 'មិនអាចផ្ញើ Notification សាកល្បងបានទេ');
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
+  const scheduleDirty =
+    startTimeInput !== (reminder.startTime || '20:00') ||
+    stopTimeInput !== (reminder.stopTime || '23:00') ||
+    Number(intervalInput) !== Number(reminder.intervalMinutes || 10);
 
   const handleAddCat = (e) => {
     e.preventDefault();
@@ -389,6 +447,116 @@ export function SettingsView({
                 </>
               )}
             </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Lock-Screen Daily Reminder Notifications Card */}
+      <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="section-header" style={{ marginBottom: 0 }}>
+          <div>
+            <h3 className="section-title">ការជូនដំណឹងរំលឹកប្រចាំថ្ងៃ (Lock-Screen Alert)</h3>
+            <span className="section-sub">
+              ផ្ញើ Notification ចូលទូរសព្ទសូម្បីបិទអេក្រង់ រហូតដល់អ្នកចូលកត់ចំណូល-ចំណាយថ្ងៃនេះ
+            </span>
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm ${reminder.enabled ? 'btn-danger-soft' : 'btn-primary'}`}
+            disabled={pushBusy}
+            onClick={handleTogglePushClick}
+          >
+            {reminder.enabled ? <BellOff size={15} /> : <Bell size={15} />}
+            {pushBusy
+              ? 'កំពុងដំណើរការ...'
+              : reminder.enabled
+                ? 'បិទការជូនដំណឹង'
+                : 'បើកការជូនដំណឹង'}
+          </button>
+        </div>
+
+        {pushError && (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: 'var(--expense-soft)',
+              color: 'var(--expense)',
+              fontSize: 13,
+              fontWeight: 500
+            }}
+          >
+            {pushError}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+            gap: 10
+          }}
+        >
+          <div className="field">
+            <label>ម៉ោងចាប់ផ្តើមរំលឹក</label>
+            <input
+              type="time"
+              className="input num"
+              value={startTimeInput}
+              onChange={(e) => setStartTimeInput(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>ផ្ញើរំលឹករៀងរាល់</label>
+            <select
+              className="input"
+              value={intervalInput}
+              onChange={(e) => setIntervalInput(e.target.value)}
+            >
+              <option value="10">១០ នាទីម្តង</option>
+              <option value="15">១៥ នាទីម្តង</option>
+              <option value="30">៣០ នាទីម្តង</option>
+              <option value="60">១ ម៉ោងម្តង</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label>ម៉ោងឈប់រំលឹក (ពេលយប់)</label>
+            <input
+              type="time"
+              className="input num"
+              value={stopTimeInput}
+              onChange={(e) => setStopTimeInput(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            {reminder.enabled
+              ? `✅ សកម្មលើឧបករណ៍ ${reminder.pushSubscriptions?.length || 0} គ្រឿង (ឈប់ផ្ញើភ្លាមពេលកត់រួច)`
+              : 'ចុច «បើកការជូនដំណឹង» ពី Icon App លើ Home Screen ដើម្បីទទួល Notification លើ Lock Screen'}
+          </span>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {scheduleDirty && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveScheduleClick}>
+                <Check size={14} />
+                រក្សាទុកម៉ោងរំលឹក
+              </button>
+            )}
+            {reminder.enabled && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={testBusy}
+                onClick={handleTestPushClick}
+              >
+                <Send size={14} />
+                {testBusy ? 'កំពុងផ្ញើ (សាកចាក់សោអេក្រង់)...' : 'សាកល្បង Notification (៥ វិនាទី)'}
+              </button>
+            )}
           </div>
         </div>
       </section>

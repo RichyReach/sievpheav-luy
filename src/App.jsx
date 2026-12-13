@@ -21,6 +21,7 @@ import {
   subscribePartnerRequests,
   saveUserTransaction,
   deleteUserTransaction,
+  markNoSpendDay,
   updateUserDoc,
   sendPartnerRequest,
   acceptPartnerRequest,
@@ -31,7 +32,13 @@ import {
   translateFirebaseError,
   lookupDirectoryByEmail
 } from './firebase/service';
-import { DEFAULT_CATEGORIES, INITIAL_SETTINGS } from './data/mockData';
+import {
+  subscribeCurrentDevicePush,
+  unsubscribeCurrentDevicePush,
+  getCurrentDevicePushSubscription,
+  sendTestPushToDevice
+} from './firebase/push';
+import { DEFAULT_CATEGORIES, INITIAL_SETTINGS, INITIAL_REMINDER } from './data/mockData';
 import { exportTransactionsCSV, getTodayStr } from './utils/format';
 import { AuthScreen } from './components/AuthScreen';
 import { HomeView } from './components/HomeView';
@@ -294,6 +301,11 @@ export default function App() {
     [myProfile]
   );
 
+  const reminder = useMemo(
+    () => ({ ...INITIAL_REMINDER, ...(myProfile?.reminder || {}) }),
+    [myProfile]
+  );
+
   const partnerBudgetUSD = useMemo(() => {
     if (!acceptedLink || !partnerProfile) return null;
     const val = partnerProfile.settings?.monthlyBudgetUSD;
@@ -407,6 +419,82 @@ export default function App() {
     } catch (err) {
       showToast(translateFirebaseError(err));
     }
+  };
+
+  const handleMarkNoSpendToday = async () => {
+    if (!fbUser) return;
+    const todayStr = getTodayStr();
+    setMyProfile((prev) => (prev ? { ...prev, noSpendDate: todayStr } : prev));
+    try {
+      await markNoSpendDay(fbUser.uid, todayStr);
+      showToast('បាន Check-in «ថ្ងៃនេះអត់បានចាយ» — ឈប់ផ្ញើរំលឹកថ្ងៃនេះហើយ!');
+    } catch (err) {
+      showToast(translateFirebaseError(err));
+    }
+  };
+
+  const handleToggleReminderPush = async (enable) => {
+    if (!fbUser) return;
+    if (enable) {
+      const sub = await subscribeCurrentDevicePush();
+      const existingSubs = Array.isArray(reminder.pushSubscriptions)
+        ? reminder.pushSubscriptions.filter((s) => s.endpoint !== sub.endpoint)
+        : [];
+      const tzOffset = -new Date().getTimezoneOffset(); // +420 for UTC+7
+      const nextReminder = {
+        ...reminder,
+        enabled: true,
+        timezoneOffset: tzOffset,
+        pushSubscriptions: [...existingSubs, sub]
+      };
+      setMyProfile((prev) => (prev ? { ...prev, reminder: nextReminder } : prev));
+      await updateUserDoc(fbUser.uid, { reminder: nextReminder });
+      showToast('បានបើកការជូនដំណឹងលើ Lock Screen រួចរាល់!');
+    } else {
+      const removedEndpoint = await unsubscribeCurrentDevicePush();
+      const remainingSubs = Array.isArray(reminder.pushSubscriptions)
+        ? reminder.pushSubscriptions.filter((s) => s.endpoint !== removedEndpoint)
+        : [];
+      const nextReminder = {
+        ...reminder,
+        enabled: false,
+        pushSubscriptions: remainingSubs
+      };
+      setMyProfile((prev) => (prev ? { ...prev, reminder: nextReminder } : prev));
+      await updateUserDoc(fbUser.uid, { reminder: nextReminder });
+      showToast('បានបិទការជូនដំណឹងរំលឹកប្រចាំថ្ងៃហើយ');
+    }
+  };
+
+  const handleUpdateReminderSchedule = async (patch) => {
+    if (!fbUser) return;
+    const tzOffset = -new Date().getTimezoneOffset();
+    const nextReminder = {
+      ...reminder,
+      ...patch,
+      timezoneOffset: tzOffset,
+      lastNotifiedAt: 0 // reset cooldown so new schedule takes effect immediately
+    };
+    setMyProfile((prev) => (prev ? { ...prev, reminder: nextReminder } : prev));
+    try {
+      await updateUserDoc(fbUser.uid, { reminder: nextReminder });
+      showToast(
+        `បានរក្សាទុកម៉ោងរំលឹក ${nextReminder.startTime}–${nextReminder.stopTime} (រៀងរាល់ ${nextReminder.intervalMinutes} នាទី)`
+      );
+    } catch (err) {
+      showToast(translateFirebaseError(err));
+    }
+  };
+
+  const handleTestReminderPush = async () => {
+    if (!fbUser) return;
+    let sub = await getCurrentDevicePushSubscription();
+    if (!sub) {
+      sub = await subscribeCurrentDevicePush();
+    }
+    const idToken = await fbUser.getIdToken();
+    showToast('នឹងលោត Notification ក្នុង ៥ វិនាទី — បងអាចចុចចាក់សោអេក្រង់តេស្តឥឡូវ!');
+    await sendTestPushToDevice(idToken, sub, 4500);
   };
 
   const handleUpdateDisplayName = async (newName) => {
@@ -694,6 +782,10 @@ export default function App() {
               settings={settings}
               partnerBudgetUSD={partnerBudgetUSD}
               combinedBudgetUSD={effectiveCombinedBudgetUSD}
+              reminder={reminder}
+              lastRecordDate={myProfile?.lastRecordDate || ''}
+              noSpendDate={myProfile?.noSpendDate || ''}
+              onMarkNoSpendToday={handleMarkNoSpendToday}
               onToggleDisplayCurrency={() =>
                 handleUpdateSettings({
                   displayCurrency: settings.displayCurrency === 'USD' ? 'KHR' : 'USD'
@@ -758,8 +850,12 @@ export default function App() {
               combinedBudgetUSD={effectiveCombinedBudgetUSD}
               sharedBudgetUpdatedBy={sharedBudgetUpdatedBy}
               settings={settings}
+              reminder={reminder}
               onUpdateSettings={handleUpdateSettings}
               onUpdateSharedBudget={handleUpdateSharedBudget}
+              onToggleReminderPush={handleToggleReminderPush}
+              onUpdateReminderSchedule={handleUpdateReminderSchedule}
+              onTestReminderPush={handleTestReminderPush}
               onUpdateDisplayName={handleUpdateDisplayName}
               categories={categories}
               onAddCategory={handleAddCategory}

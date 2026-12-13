@@ -305,6 +305,16 @@ export const INITIAL_SETTINGS = {
   theme: 'light' // 'light' | 'dark'
 };
 
+export const INITIAL_REMINDER = {
+  enabled: false,
+  startTime: '20:00',
+  stopTime: '23:00',
+  intervalMinutes: 10,
+  timezoneOffset: 420, // UTC+7 Phnom Penh
+  lastNotifiedAt: 0,
+  pushSubscriptions: []
+};
+
 export const INITIAL_PARTNER_STATE = {
   status: 'linked', // 'unlinked' | 'pending' | 'linked'
   requesterId: 'husband',
